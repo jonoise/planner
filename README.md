@@ -30,10 +30,13 @@ Without a `config.yaml`, schedules go in `schedules/` in this folder. Git ignore
 | `day edit [DATE]` | Open the file in your editor, then validate it. |
 | `day add "Read for 30 minutes"` | Add an unscheduled task to today. |
 | `day add "Read" --time 20:00-20:30 --date tomorrow` | Add a scheduled, flexible activity. Refuses overlaps. |
+| `day alerts [DATE]` | List the day's alerts, as delivered by the menu bar app. |
 | `day validate [DATE]...` | Check days (default: today). `--all` checks every day and template. |
 | `day init [DATE]` | Create a day from a template. Never overwrites. `--template NAME` picks another template. |
 
 `DATE` is `today`, `tomorrow`, `yesterday` or `YYYY-MM-DD`. `add` also takes `--category` and `--priority`. `add` and `edit` create the day from the default template if it doesn't exist.
+
+`show` and `alerts` take `--json`, for use by other programs. Invalid entries are left out of the JSON and reported in the `issues` of `show`.
 
 Problems are printed to stderr. The exit status is 1 if there are errors, and 0 if there are only warnings.
 
@@ -81,6 +84,27 @@ tasks:
 - **Midnight:** activities cannot cross it. End one at `24:00` and start another at `00:00` the next day.
 - **Skipped activities** stay visible but free their time: they don't count toward totals, overlaps or gaps.
 - **Free time** is counted between the first and last activities, not before or after them.
+
+## Menu bar app and alerts
+
+On macOS, [SwiftBar](https://github.com/swiftbar/SwiftBar) can show the current activity in the menu bar, with the day's schedule in a dropdown, and send notifications:
+
+```bash
+brew install --cask swiftbar
+ln -s "$PWD/menubar/planner.1m.py" "YOUR_SWIFTBAR_PLUGIN_FOLDER/"
+```
+
+SwiftBar asks for its plugin folder the first time it opens. Allow its notifications when macOS asks. Its script needs `/usr/bin/python3`, which comes with Apple's command line tools (`xcode-select --install`).
+
+It refreshes every minute and never changes your schedule. Alerts come:
+
+- **Before:** 5 minutes ahead, except for `flexible` activities.
+- **At the start** of every activity.
+- **At the end,** when free time follows. This one is left out if the next activity's early warning already covers the gap.
+
+Done and skipped activities get no alerts. Alerts missed while the Mac sleeps are dropped. Change the timing under `alerts` in `config.yaml`, and check the result with `day alerts`.
+
+The alert rules are in `src/planner/alerts.py`. The script in `menubar/` only displays and delivers, so another device or notification service can use the same JSON.
 
 ## Templates and configuration
 

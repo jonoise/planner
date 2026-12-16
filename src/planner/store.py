@@ -23,6 +23,9 @@ class Config:
     daily_capacity_hours: float = 14
     details: bool = False
     show_gaps: bool = True
+    alert_before_minutes: int = 5
+    alert_start: bool = True
+    alert_end: bool = True
     category_colors: dict[str, str] = field(default_factory=dict)
 
     def day_path(self, day: date) -> Path:
@@ -50,17 +53,26 @@ def load_config() -> Config:
 
     check(isinstance(raw, dict), "must contain settings")
     display = raw.pop("display", None) or {}
+    alerts = raw.pop("alerts", None) or {}
     check(isinstance(display, dict), "'display' must contain settings")
-    clash = (raw.keys() & {"details", "show_gaps", "category_colors"}) | (
-        display.keys() - {"details", "show_gaps", "category_colors"})
-    unknown = raw.keys() - Config.__dataclass_fields__.keys()
-    check(not (clash | unknown), f"unknown or misplaced setting: {', '.join(map(str, clash | unknown))}")
+    check(isinstance(alerts, dict), "'alerts' must contain settings")
+    grouped = {"details", "show_gaps", "category_colors",
+               "alert_before_minutes", "alert_start", "alert_end"}
+    unknown = [
+        *(raw.keys() - (Config.__dataclass_fields__.keys() - grouped)),
+        *(display.keys() - {"details", "show_gaps", "category_colors"}),
+        *(alerts.keys() - {"before_minutes", "start", "end"}),
+    ]
+    check(not unknown, f"unknown or misplaced setting: {', '.join(map(str, unknown))}")
 
-    settings = {k: v for k, v in {**raw, **display}.items() if v is not None}
+    merged = {**raw, **display, **{f"alert_{k}": v for k, v in alerts.items()}}
+    settings = {k: v for k, v in merged.items() if v is not None}
     for name in ("schedule_dir", "default_template", "editor"):
         check(isinstance(settings.get(name, ""), str), f"'{name}' must be text")
-    for name in ("details", "show_gaps"):
-        check(isinstance(settings.get(name, True), bool), f"'{name}' must be true or false")
+    before = settings.get("alert_before_minutes", 5)
+    check(type(before) is int and before >= 0, "'before_minutes' must be a whole number, 0 or more")
+    for name in ("details", "show_gaps", "alert_start", "alert_end"):
+        check(isinstance(settings.get(name, True), bool), f"'{name.removeprefix('alert_')}' must be true or false")
     capacity = settings.get("daily_capacity_hours", 14)
     check(type(capacity) in (int, float) and capacity > 0, "'daily_capacity_hours' must be a positive number")
     week_start = str(settings.get("week_start", "monday")).lower()

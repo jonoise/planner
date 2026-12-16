@@ -1,6 +1,7 @@
 """The `day` command."""
 
 import functools
+import json
 import os
 import shlex
 import subprocess
@@ -10,7 +11,8 @@ from typing import Annotated, Optional
 import typer
 from rich.console import Console
 
-from .parser import PlannerError, parse_range
+from .alerts import day_alerts
+from .parser import Day, PlannerError, Task, clock, parse_range
 from .renderer import render_day, render_issues, render_week
 from .store import WEEKDAYS, Config, add_entry, create_day, load_config, load_day, load_file
 
@@ -35,6 +37,9 @@ def parse_date(value: str) -> date:
 DateArg = Annotated[date, typer.Argument(
     parser=parse_date, metavar="[DATE]", help="today, tomorrow, yesterday or YYYY-MM-DD")]
 Details = Annotated[bool, typer.Option("--details", "-d", help="Show notes and subtasks.")]
+
+
+AsJson = Annotated[bool, typer.Option("--json", help="Print JSON for other programs.")]
 
 
 def command(function):
@@ -80,9 +85,58 @@ def tomorrow(details: Details = False):
 
 
 @command
-def show(day: DateArg = "today", details: Details = False):
+def show(day: DateArg = "today", details: Details = False, as_json: AsJson = False):
     """Show the schedule for any date."""
-    _show(day, details)
+    if as_json:
+        _show_json(day)
+    else:
+        _show(day, details)
+
+
+def _show_json(day: date) -> None:
+    config = load_config()
+    loaded = load_day(config, day)
+    schedule, issues = loaded or (Day(day), [])
+    print(json.dumps({
+        "date": str(day),
+        "exists": loaded is not None,
+        "schedule": [_task_dict(t) for t in schedule.schedule],
+        "tasks": [_task_dict(t) for t in schedule.tasks],
+        "gaps": [{"start": clock(s), "end": clock(e), "minutes": e - s} for s, e in schedule.gaps()],
+        "scheduled_minutes": schedule.scheduled_minutes,
+        "issues": [{"level": "warning" if i.warning else "error", "message": i.message}
+                   for i in issues],
+    }, ensure_ascii=False, indent=2))
+    _report(str(day), issues)
+
+
+def _task_dict(task: Task) -> dict:
+    times = {}
+    if task.start is not None:
+        times = {"start": clock(task.start), "end": clock(task.end), "minutes": task.minutes}
+    return {**times, "title": task.title, "category": task.category, "type": task.type,
+            "status": task.status, "priority": task.priority, "notes": task.notes,
+            "subtasks": task.subtasks or [], "actual_minutes": task.actual}
+
+
+@command
+def alerts(day: DateArg = "today", as_json: AsJson = False):
+    """List a day's alerts. The menu bar app delivers them."""
+    config = load_config()
+    loaded = load_day(config, day)
+    schedule, issues = loaded or (Day(day), [])
+    found = day_alerts(config, schedule)
+    if as_json:
+        print(json.dumps([
+            {"id": f"{day}/{a.kind}/{clock(a.at)}/{a.activity}", "at": clock(a.at),
+             "kind": a.kind, "title": a.title, "body": a.body} for a in found
+        ], ensure_ascii=False, indent=2))
+    else:
+        for a in found:
+            out.print(f"{clock(a.at)}  {a.title} ({a.body})", markup=False, soft_wrap=True)
+        if not found:
+            out.print(f"No alerts for {day}.")
+    _report(str(day), issues)
 
 
 @command

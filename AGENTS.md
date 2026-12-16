@@ -66,4 +66,6 @@ Only `time` and `title` are required. Don't invent fields. Quote text that conta
 
 **Summarize a week.** `day week DATE` shows scheduled time per category. Skipped activities and unscheduled tasks are not counted.
 
+**Read a day as data.** `day show DATE --json` prints the parsed schedule, and `day alerts DATE --json` its alerts. To change anything, edit the YAML.
+
 **Compare planned and actual time.** `day show DATE` and `day week DATE` compare them for activities that have `actual`. Activities without it are unknown, not zero.

@@ -15,6 +15,12 @@ week_start: monday
 # `day validate` warns when a day has more scheduled hours than this.
 daily_capacity_hours: 14
 
+# Alerts shown by the menu bar app.
+alerts:
+  before_minutes: 5  # early warning, except for flexible activities; 0 turns it off
+  start: true        # when an activity starts
+  end: true          # when an activity ends and free time follows
+
 display:
   details: false     # always show notes and subtasks, as if --details was given
   show_gaps: true    # show free time between activities
