@@ -73,8 +73,14 @@ def shown(home, *entries, tasks=""):
 def test_headline(home, plugin):
     day = shown(home, entry("09:00-10:00"), entry("11:00-12:00", "B"))
     assert [plugin.headline(day, t) for t in (525, 540, 599, 600, 720)] == [
-        "Free · A in 15m", "A · 1h left", "A · 1m left", "Free · B in 1h", "Free"]
+        "A in 15m", "A · 1h", "A · 1m", "B in 1h", "Free"]
     assert plugin.headline({**day, "exists": False}, 0) == "No plan"
+
+
+def test_long_titles_are_shortened_only_in_the_menu_bar(home, plugin):
+    day = shown(home, entry("09:00-10:30", "Work Session - Review the report"))
+    assert plugin.headline(day, 540) == "Work Session… · 1h 30m"
+    assert "Work Session - Review the report" in "".join(plugin.menu(day, 540, datetime(2026, 12, 16))[1:])
 
 
 def test_menu_escapes_titles(home, plugin):

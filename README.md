@@ -102,6 +102,10 @@ It refreshes every minute and never changes your schedule. Alerts come:
 - **At the start** of every activity.
 - **At the end,** when free time follows. This one is left out if the next activity's early warning already covers the gap.
 
+The menu bar shows `Calculus · 35m` during an activity (time left) and `Lunch in 15m` when you're free. Long titles are shortened, because macOS hides items that don't fit.
+
+A Focus mode silences alerts unless SwiftBar is one of its allowed apps.
+
 Done and skipped activities get no alerts. Alerts missed while the Mac sleeps are dropped. Change the timing under `alerts` in `config.yaml`, and check the result with `day alerts`.
 
 The alert rules are in `src/planner/alerts.py`. The script in `menubar/` only displays and delivers, so another device or notification service can use the same JSON.

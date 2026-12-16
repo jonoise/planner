@@ -24,6 +24,7 @@ from urllib.parse import quote
 
 DAY = shutil.which("day") or str(Path.home() / ".local/bin/day")
 GRACE = 2  # minutes; older alerts, missed while asleep, are dropped
+MAX_TITLE = 16  # characters of an activity title in the menu bar
 ICONS = {"planned": "○", "in_progress": "◐", "done": "●", "skipped": "×"}
 NORMAL, MUTED, WARN = "black,white", "#777777,#999999", "#c0392b,#ff7b6b"
 
@@ -47,21 +48,26 @@ def line(text, **params):
     return text + " | " + " ".join(f'{k}="{v}"' for k, v in params.items())
 
 
+def short(title):
+    """macOS hides menu bar items that don't fit, so keep titles short."""
+    return title if len(title) <= MAX_TITLE else title[:MAX_TITLE - 1].rstrip(" -–:·,") + "…"
+
+
 def headline(day, now):
     if not day["exists"]:
         return "No plan"
     live = [a for a in day["schedule"] if a["status"] not in ("done", "skipped")]
     for a in live:
         if minutes(a["start"]) <= now < minutes(a["end"]):
-            return f"{a['title']} · {duration(minutes(a['end']) - now)} left"
+            return f"{short(a['title'])} · {duration(minutes(a['end']) - now)}"
     for a in live:
         if minutes(a["start"]) > now:
-            return f"Free · {a['title']} in {duration(minutes(a['start']) - now)}"
+            return f"{short(a['title'])} in {duration(minutes(a['start']) - now)}"
     return "Free" if day["schedule"] or day["tasks"] else "Nothing planned"
 
 
 def menu(day, now, date):
-    rows = [line(headline(day, now), length=40), "---",
+    rows = [line(headline(day, now)), "---",
             line(f"{date:%A}, {date:%B} {date.day}", color=NORMAL)]
     for a in day["schedule"]:
         start, end = minutes(a["start"]), minutes(a["end"])
