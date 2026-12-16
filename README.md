@@ -2,20 +2,48 @@
 
 A minimal daily planner for the terminal. You write one YAML file per day, and `day` renders and checks it. The files are the only source of truth: no database, no server, no sync.
 
-## Install
+## Setup
 
-Requires [uv](https://docs.astral.sh/uv/). Clone this repository, and your schedules if you keep them in their own repository. Then, from this folder:
+Follow these steps on a new computer. Steps 1 to 3 are all you need for the `day` command.
+
+**1. Install the requirements.** You need Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). uv downloads a suitable Python if you don't have one. On macOS with [Homebrew](https://brew.sh):
 
 ```bash
+brew install git uv
+```
+
+**2. Get the code and install `day`.** Put it anywhere you like; `~/dev/planner` is an example.
+
+```bash
+git clone CODE_REPO_URL ~/dev/planner
+cd ~/dev/planner
 uv tool install --editable .
+```
+
+If your shell can't find `day`, run `uv tool update-shell` and open a new terminal. Keep this folder, because `day` runs from it. If you move it, run the install command again with `--force`, then `day agent`.
+
+**3. Choose where your schedules live.** If you already have a schedules repository, clone it first:
+
+```bash
+git clone SCHEDULES_REPO_URL ~/plans    # skip this if you're starting fresh
 day setup
 ```
 
-The first command puts `day` on your PATH, in its own isolated environment. If you move this folder, run it again with `--force`.
+`day setup` asks for the schedule folder, creates it if needed, saves it in `config.yaml`, and offers to tell your [coding agents](#coding-agents) about the planner. Install Claude Code or Codex before this step, or run `day agent` later. Running `day setup` again is safe. To skip the questions, use `day setup --schedules FOLDER --yes`.
 
-`day setup` asks where your schedules are, saves that in `config.yaml`, and tells your coding agents about the planner. It's safe to run again. For an unattended setup, use `day setup --schedules FOLDER --yes`.
+**4. Restore your settings (optional).** `config.yaml` is personal, so Git ignores it and a new computer starts with the defaults. Copy over your old file before step 3, or edit the new one.
 
-Git ignores `config.yaml`, and `schedules/` in this folder, so your plans are never part of the code repository. Set `PLANNER_HOME` to read `config.yaml` from a different folder. The [menu bar app](#menu-bar-app-and-alerts) is installed separately.
+**5. Add the menu bar app (optional, macOS).** See [Menu bar app and alerts](#menu-bar-app-and-alerts).
+
+**6. Check that it works.**
+
+```bash
+day init              # create today from your template, if it doesn't exist
+day validate --all
+day today
+```
+
+To update later, run `git pull` in the code folder. If the dependencies changed, also run `uv tool install --editable . --force`.
 
 ## Commands
 
@@ -86,14 +114,26 @@ tasks:
 
 ## Menu bar app and alerts
 
-On macOS, [SwiftBar](https://github.com/swiftbar/SwiftBar) can show the current activity in the menu bar, with the day's schedule in a dropdown, and send notifications:
+On macOS, [SwiftBar](https://github.com/swiftbar/SwiftBar) can show the current activity in the menu bar, with the day's schedule in a dropdown, and send notifications. The script needs `/usr/bin/python3`, which comes with Apple's command line tools (`xcode-select --install`).
+
+From the code folder:
 
 ```bash
 brew install --cask swiftbar
-ln -s "$PWD/menubar/planner.1m.py" "YOUR_SWIFTBAR_PLUGIN_FOLDER/"
+PLUGINS="$HOME/Library/Application Support/SwiftBar/Plugins"
+mkdir -p "$PLUGINS"
+ln -s "$PWD/menubar/planner.1m.py" "$PLUGINS/"
+defaults write com.ameba.SwiftBar PluginDirectory -string "$PLUGINS"
+open -a SwiftBar
 ```
 
-SwiftBar asks for its plugin folder the first time it opens. Allow its notifications when macOS asks. Its script needs `/usr/bin/python3`, which comes with Apple's command line tools (`xcode-select --install`).
+If you already use SwiftBar, skip `defaults write` and link the script into your existing plugin folder instead. Then:
+
+1. Allow SwiftBar's notifications. macOS asks when the first alert is sent.
+2. Turn on launch at login in SwiftBar's preferences.
+3. Add SwiftBar to the allowed apps of each Focus mode you use (System Settings → Focus). Otherwise, Focus silences the alerts.
+
+If the menu bar item is missing, there may be no room for it: macOS hides items that don't fit.
 
 It refreshes every minute and never changes your schedule. Alerts come:
 
@@ -101,9 +141,7 @@ It refreshes every minute and never changes your schedule. Alerts come:
 - **At the start** of every activity.
 - **At the end,** when free time follows. This one is left out if the next activity's early warning already covers the gap.
 
-The menu bar shows `Calculus · 35m` during an activity (time left) and `Lunch in 15m` when you're free. Long titles are shortened, because macOS hides items that don't fit.
-
-A Focus mode silences alerts unless SwiftBar is one of its allowed apps.
+The menu bar shows `Calculus · 35m` during an activity (time left) and `Lunch in 15m` when you're free. Long titles are shortened to fit.
 
 Done and skipped activities get no alerts. Alerts missed while the Mac sleeps are dropped. Change the timing under `alerts` in `config.yaml`, and check the result with `day alerts`.
 
