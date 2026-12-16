@@ -15,7 +15,7 @@ brew install git uv
 **2. Get the code and install `day`.** Put it anywhere you like; `~/dev/planner` is an example.
 
 ```bash
-git clone CODE_REPO_URL ~/dev/planner
+git clone https://github.com/jonoise/planner.git ~/dev/planner
 cd ~/dev/planner
 uv tool install --editable .
 ```
