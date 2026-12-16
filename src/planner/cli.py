@@ -1,0 +1,184 @@
+"""The `day` command."""
+
+import functools
+import os
+import shlex
+import subprocess
+from datetime import date, timedelta
+from typing import Annotated, Optional
+
+import typer
+from rich.console import Console
+
+from .parser import PlannerError, parse_range
+from .renderer import render_day, render_issues, render_week
+from .store import WEEKDAYS, Config, add_entry, create_day, load_config, load_day, load_file
+
+app = typer.Typer(
+    help="Plan your day in YAML, see it in the terminal.",
+    no_args_is_help=True, add_completion=False, pretty_exceptions_enable=False,
+)
+out = Console(highlight=False)
+err = Console(stderr=True, highlight=False)
+
+
+def parse_date(value: str) -> date:
+    offsets = {"yesterday": -1, "today": 0, "tomorrow": 1}
+    if value.lower() in offsets:
+        return date.today() + timedelta(days=offsets[value.lower()])
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise typer.BadParameter("use today, tomorrow, yesterday or YYYY-MM-DD") from None
+
+
+DateArg = Annotated[date, typer.Argument(
+    parser=parse_date, metavar="[DATE]", help="today, tomorrow, yesterday or YYYY-MM-DD")]
+Details = Annotated[bool, typer.Option("--details", "-d", help="Show notes and subtasks.")]
+
+
+def command(function):
+    """Register a command that reports planner errors without a traceback."""
+    @functools.wraps(function)
+    def wrapper(*args, **kwargs):
+        try:
+            return function(*args, **kwargs)
+        except (PlannerError, OSError) as e:
+            err.print(f"error: {e}", style="red", markup=False, soft_wrap=True)
+            raise typer.Exit(1) from None
+    return app.command()(wrapper)
+
+
+def _show(day: date, details: bool) -> None:
+    config = load_config()
+    loaded = load_day(config, day)
+    if loaded is None:
+        out.print(f"No schedule for {day:%A}, {day}. Create it with: day init {day}")
+        return
+    schedule, issues = loaded
+    render_day(out, config, schedule, details or config.details)
+    _report(str(day), issues)
+
+
+def _report(label: str, issues: list) -> None:
+    """Print issues to stderr, and exit with 1 if any is an error."""
+    render_issues(err, label, issues)
+    if any(not i.warning for i in issues):
+        raise typer.Exit(1)
+
+
+@command
+def today(details: Details = False):
+    """Show today's schedule."""
+    _show(date.today(), details)
+
+
+@command
+def tomorrow(details: Details = False):
+    """Show tomorrow's schedule."""
+    _show(date.today() + timedelta(days=1), details)
+
+
+@command
+def show(day: DateArg = "today", details: Details = False):
+    """Show the schedule for any date."""
+    _show(day, details)
+
+
+@command
+def week(day: DateArg = "today"):
+    """Show an overview of the week containing a date."""
+    config = load_config()
+    start = day - timedelta(days=(day.weekday() - WEEKDAYS.index(config.week_start)) % 7)
+    dates = [start + timedelta(days=i) for i in range(7)]
+    render_week(out, config, dates, [load_day(config, d) for d in dates], date.today())
+
+
+@command
+def edit(day: DateArg = "today"):
+    """Open a day in your editor, creating it from the template if needed."""
+    config = load_config()
+    create_day(config, day)
+    editor = config.editor or os.environ.get("EDITOR") or "vim"
+    result = subprocess.run([*shlex.split(editor), str(config.day_path(day))])
+    if result.returncode:
+        raise PlannerError(f"{editor} exited with status {result.returncode}")
+    _report(str(day), load_day(config, day)[1])
+
+
+@command
+def add(
+    title: str,
+    day: Annotated[date, typer.Option(
+        "--date", parser=parse_date, metavar="DATE", help="Day to add it to.")] = "today",
+    time: Annotated[Optional[str], typer.Option(
+        help="Schedule it, for example 14:00-15:30.")] = None,
+    category: Annotated[Optional[str], typer.Option()] = None,
+    priority: Annotated[Optional[str], typer.Option(help="low, medium or high.")] = None,
+):
+    """Add a task. Without --time it goes to the unscheduled list."""
+    if time:
+        try:
+            parse_range(time)
+        except ValueError as e:
+            raise PlannerError(f"--time {e}") from None
+    config = load_config()
+    fields = {"time": time, "title": title, "category": category,
+              "type": "flexible" if time else None, "status": "planned", "priority": priority}
+    entry = {k: v for k, v in fields.items() if v is not None}
+    create_day(config, day)
+    add_entry(config, day, "schedule" if time else "tasks", entry)
+    out.print(f"Added to {day}: {title}", markup=False)
+
+
+@command
+def validate(
+    days: Annotated[Optional[list[date]], typer.Argument(
+        parser=parse_date, metavar="[DATE]...", help="Days to check (default: today).")] = None,
+    all_files: Annotated[bool, typer.Option("--all", help="Check every day and template.")] = False,
+):
+    """Check schedules for errors. Exits with 1 if there are any."""
+    config = load_config()
+    if all_files:
+        targets = _all_files(config)
+    else:
+        targets = [(str(d), config.day_path(d), d) for d in days or [date.today()]]
+    issues_found = []
+    for label, path, day in targets:
+        if not path.exists():
+            raise PlannerError(f"no schedule for {label} ({path})")
+        issues = load_file(config, path, day)[1]
+        render_issues(err, label, issues)
+        issues_found += issues
+        if not issues:
+            out.print(f"ok {label}", markup=False)
+    if any(not i.warning for i in issues_found):
+        raise typer.Exit(1)
+
+
+def _all_files(config: Config) -> list:
+    root = config.schedule_dir
+    targets = []
+    for path in sorted(root.rglob("*.yaml")):
+        label = str(path.relative_to(root))
+        if path.parent == root / "templates":
+            targets.append((label, path, None))
+            continue
+        try:
+            day = date.fromisoformat("-".join(path.relative_to(root).with_suffix("").parts))
+        except ValueError:
+            raise PlannerError(f"{path} is not named YYYY/MM/DD.yaml") from None
+        targets.append((label, path, day))
+    return targets
+
+
+@command
+def init(
+    day: DateArg = "today",
+    template: Annotated[Optional[str], typer.Option(help="Template name.")] = None,
+):
+    """Create a day from a template. Never overwrites an existing day."""
+    config = load_config()
+    created = create_day(config, day, template)
+    out.print(f"{'Created' if created else 'Already exists:'} {config.day_path(day)}",
+              markup=False, soft_wrap=True)

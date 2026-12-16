@@ -1,0 +1,26 @@
+# Planner configuration. Copy this file to config.yaml to change it. Every setting is optional; these are the defaults.
+
+# Where schedules live. Relative paths start from this file's folder.
+schedule_dir: schedules
+
+# Template used for new days: schedules/templates/<name>.yaml
+default_template: default
+
+# Editor for `day edit`. Leave empty to use $EDITOR, then vim.
+editor:
+
+# First day of the week in `day week`.
+week_start: monday
+
+# `day validate` warns when a day has more scheduled hours than this.
+daily_capacity_hours: 14
+
+display:
+  details: false     # always show notes and subtasks, as if --details was given
+  show_gaps: true    # show free time between activities
+  # Any Rich color name or "#rrggbb". Other categories get an automatic color.
+  category_colors:
+    health: green
+    learning: blue
+    personal: yellow
+    work: magenta
