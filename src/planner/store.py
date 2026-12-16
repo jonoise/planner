@@ -1,6 +1,7 @@
 """Configuration, and reading and writing of schedule files."""
 
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -88,6 +89,31 @@ def load_config() -> Config:
 
     settings["schedule_dir"] = root / Path(settings.get("schedule_dir", "schedules")).expanduser()
     return Config(**settings)
+
+
+def tilde(path: Path) -> str:
+    """Shorten the home folder to ~, so the setting works on other machines."""
+    return f"~/{path.relative_to(Path.home())}" if path.is_relative_to(Path.home()) else str(path)
+
+
+def set_schedule_dir(folder: Path) -> Path:
+    """Save the schedule folder in config.yaml, keeping the rest of the file."""
+    path = home() / "config.yaml"
+    example = home() / "config.example.yaml"
+    source = path if path.exists() else example
+    text = read_text(source) if source.exists() else ""
+    if source == example:
+        text = text.replace(" Copy this file to config.yaml to change it.", "")
+
+    setting = yaml.safe_dump({"schedule_dir": tilde(folder)}, allow_unicode=True, width=10**6).strip()
+    updated, count = re.subn(r"^schedule_dir:.*$", lambda _: setting, text, flags=re.MULTILINE)
+    if not count:
+        updated = f"{setting}\n{text}"
+    expected = {**(parse_yaml(text) or {}), "schedule_dir": tilde(folder)}
+    if parse_yaml(updated) != expected:
+        raise PlannerError(f"cannot safely update {path}; set schedule_dir by hand")
+    path.write_text(updated, encoding="utf-8")
+    return path
 
 
 def load_day(config: Config, day: date) -> tuple[Day, list[Issue]] | None:

@@ -6,15 +6,19 @@ import os
 import shlex
 import subprocess
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
 from rich.console import Console
 
+from .agent import outdated, skill_paths, skill_text
 from .alerts import day_alerts
 from .parser import Day, PlannerError, Task, clock, parse_range
 from .renderer import render_day, render_issues, render_week
-from .store import WEEKDAYS, Config, add_entry, create_day, load_config, load_day, load_file
+from .store import (
+    WEEKDAYS, Config, add_entry, create_day, load_config, load_day, load_file, set_schedule_dir, tilde,
+)
 
 app = typer.Typer(
     help="Plan your day in YAML, see it in the terminal.",
@@ -38,7 +42,7 @@ DateArg = Annotated[date, typer.Argument(
     parser=parse_date, metavar="[DATE]", help="today, tomorrow, yesterday or YYYY-MM-DD")]
 Details = Annotated[bool, typer.Option("--details", "-d", help="Show notes and subtasks.")]
 
-
+Yes = Annotated[bool, typer.Option("--yes", "-y", help="Don't ask for confirmation.")]
 AsJson = Annotated[bool, typer.Option("--json", help="Print JSON for other programs.")]
 
 
@@ -236,3 +240,69 @@ def init(
     created = create_day(config, day, template)
     out.print(f"{'Created' if created else 'Already exists:'} {config.day_path(day)}",
               markup=False, soft_wrap=True)
+
+
+@command
+def setup(
+    schedules: Annotated[Optional[Path], typer.Option(help="Folder with your schedules.")] = None,
+    yes: Yes = False,
+):
+    """Set up this computer: choose the schedule folder, then run `day agent`."""
+    current = load_config().schedule_dir
+    if schedules is None:
+        schedules = current if yes else Path(
+            typer.prompt("Schedule folder", default=tilde(current)))
+    folder = schedules.expanduser().resolve()
+    if (folder / "schedules").is_dir():  # given the repository instead of the folder in it
+        folder /= "schedules"
+    if not folder.is_dir():
+        if not yes:
+            typer.confirm(f"{folder} does not exist. Create it?", abort=True)
+        folder.mkdir(parents=True)
+
+    if folder == current.resolve():
+        _say(f"Schedules: {folder} (already set)")
+    else:
+        saved = set_schedule_dir(folder)
+        _say(f"Schedules: {folder} (saved in {saved})")
+    _install_skill(yes)
+
+
+@command
+def agent(
+    yes: Yes = False,
+    show_text: Annotated[bool, typer.Option("--print", help="Only print the instructions.")] = False,
+):
+    """Tell the coding agents on this computer about the planner."""
+    if show_text:
+        print(skill_text(load_config()), end="")
+    else:
+        _install_skill(yes)
+
+
+def _install_skill(yes: bool) -> None:
+    config = load_config()
+    if not config.schedule_dir.is_dir():
+        raise PlannerError(f"no schedule folder at {config.schedule_dir}; run `day setup` first")
+    text, paths = skill_text(config), skill_paths()
+    if not paths:
+        _say("No Claude Code or Codex found. For other agents, use: day agent --print")
+        return
+    stale = outdated(paths, text)
+    for name in paths.keys() - stale.keys():
+        _say(f"{name}: up to date ({paths[name]})")
+    if not stale:
+        return
+    if not yes:
+        _say(f"\n{text}")
+        for name, path in stale.items():
+            _say(f"{name}: {path}")
+        typer.confirm("Write this skill?", default=True, abort=True)
+    for name, path in stale.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        _say(f"{name}: wrote {path}")
+
+
+def _say(text: str) -> None:
+    out.print(text, markup=False, soft_wrap=True)

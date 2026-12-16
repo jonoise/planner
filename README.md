@@ -4,21 +4,18 @@ A minimal daily planner for the terminal. You write one YAML file per day, and `
 
 ## Install
 
-Requires [uv](https://docs.astral.sh/uv/). From this folder:
+Requires [uv](https://docs.astral.sh/uv/). Clone this repository, and your schedules if you keep them in their own repository. Then, from this folder:
 
 ```bash
 uv tool install --editable .
+day setup
 ```
 
-This puts `day` on your PATH, in its own isolated environment. If you move this folder, run the command again with `--force`.
+The first command puts `day` on your PATH, in its own isolated environment. If you move this folder, run it again with `--force`.
 
-To keep your schedules somewhere else, such as a notes folder, copy the example configuration and set `schedule_dir` in it:
+`day setup` asks where your schedules are, saves that in `config.yaml`, and tells your coding agents about the planner. It's safe to run again. For an unattended setup, use `day setup --schedules FOLDER --yes`.
 
-```bash
-cp config.example.yaml config.yaml
-```
-
-Without a `config.yaml`, schedules go in `schedules/` in this folder. Git ignores both, so your plans are never part of the code repository. Set `PLANNER_HOME` to read `config.yaml` from a different folder.
+Git ignores `config.yaml`, and `schedules/` in this folder, so your plans are never part of the code repository. Set `PLANNER_HOME` to read `config.yaml` from a different folder. The [menu bar app](#menu-bar-app-and-alerts) is installed separately.
 
 ## Commands
 
@@ -33,6 +30,8 @@ Without a `config.yaml`, schedules go in `schedules/` in this folder. Git ignore
 | `day alerts [DATE]` | List the day's alerts, as delivered by the menu bar app. |
 | `day validate [DATE]...` | Check days (default: today). `--all` checks every day and template. |
 | `day init [DATE]` | Create a day from a template. Never overwrites. `--template NAME` picks another template. |
+| `day setup` | Set up this computer. |
+| `day agent` | Tell the coding agents on this computer about the planner. |
 
 `DATE` is `today`, `tomorrow`, `yesterday` or `YYYY-MM-DD`. `add` also takes `--category` and `--priority`. `add` and `edit` create the day from the default template if it doesn't exist.
 
@@ -110,6 +109,15 @@ Done and skipped activities get no alerts. Alerts missed while the Mac sleeps ar
 
 The alert rules are in `src/planner/alerts.py`. The script in `menubar/` only displays and delivers, so another device or notification service can use the same JSON.
 
+## Coding agents
+
+`day agent` writes a small skill with the location of your schedules and the main rules, so you can ask an agent to "plan my day" from any folder. It points to [AGENTS.md](AGENTS.md) for the full schema and rules. It shows the text and asks before writing, and only writes for agents it finds:
+
+- **Claude Code:** `~/.claude/skills/planner/`, or the same folder under `CLAUDE_CONFIG_DIR`
+- **Codex:** `~/.agents/skills/planner/`
+
+Run it again if you move the code or the schedules. For any other agent, `day agent --print` prints the instructions.
+
 ## Templates and configuration
 
 Templates are in `templates/` inside the schedule folder. They use the same format without `date`, and their comments are copied too. Edit `default.yaml` to change your recurring activities; existing days are not affected.
@@ -132,5 +140,3 @@ git restore schedules/2026/12/16.yaml   # discard uncommitted changes
 ```bash
 uv run pytest
 ```
-
-AI agents should read [AGENTS.md](AGENTS.md).
